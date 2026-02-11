@@ -102,6 +102,8 @@ class Points {
     #abortController = null;
     #canvasWidth = null;
     #canvasHeight = null;
+    #pingPongEnabled = false;
+    #isPingPongRequested = false;
 
 
     /**
@@ -516,6 +518,25 @@ class Points {
         this.#storages.add(storage);
 
         return storage;
+    }
+
+    setStorageSwap(name, structName, read, shaderType = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT | GPUShaderStage.COMPUTE, arrayData = null) {
+        const nameInput = `${name}Input`;
+        const nameOutput = `${name}Output`;
+
+        const storageInput = this.setStorage(nameInput, structName, true, shaderType, arrayData);
+        const storageOutput = this.setStorage(nameOutput, structName, true, shaderType, arrayData);
+
+        storageInput.pingPong = {
+            swapTo: storageOutput,
+        };
+        storageInput.indexUpdated = false;
+        storageOutput.pingPong = {
+            swapTo: storageInput,
+        };
+        storageOutput.indexUpdated = false;
+
+        this.#pingPongEnabled = true;
     }
 
     /**
@@ -1399,7 +1420,7 @@ class Points {
                 // shaderStage means: this is the current GPUShaderStage we are at
                 // and storageItem.shaderStage is the stage required by the buffer in setStorage
 
-                let accessMode = getStorageAccessMode(shaderStage, storageItem.shaderStage);
+                let accessMode = getStorageAccessMode(shaderType, storageItem.shaderType);
                 accessMode = bindingModes[accessMode];
 
                 dynamicGroupBindings += /*wgsl*/`@group(${groupId}) @binding(${bindingIndex}) var <storage, ${accessMode}> ${storageItem.name}: ${T};\n`
@@ -1665,7 +1686,7 @@ class Points {
     #generateDataSize = () => {
         const allShaders = this.#renderPasses.map(renderPass => {
             const { vertex, compute, fragment } = renderPass.compiledShaders;
-            return vertex + compute + fragment;;
+            return vertex + compute + fragment;
         }).join('\n');
         this.#dataSize = dataSize(allShaders);
         // since uniforms are in a sigle struct
@@ -2317,21 +2338,32 @@ class Points {
                 let type = getStorageAccessMode(shaderStage, storageItem.shaderStage);
                 type = entriesModes[type];
 
-                entries.push(
-                    {
-                        binding: bindingIndex++,
-                        resource: {
-                            label: 'storage',
-                            buffer: storageItem.buffer
-                        },
-                        buffer: {
-                            type
-                        },
-                        // visibility
-                    }
-                );
+                const entry = {
+                    binding: bindingIndex++,
+                    resource: {
+                        label: 'storage',
+                        buffer: storageItem.buffer
+                    },
+                    buffer: {
+                        type
+                    },
+                    // visibility
+                }
+                this.#pingPongEnabled && (storageItem.entry = entry);
+                entries.push(entry);
             }
         });
+        if (this.#pingPongEnabled) {
+            this.#storages.list.forEach(storageItem => {
+                if (storageItem.pingPong && !storageItem.indexUpdated && !storageItem.pingPong.swapTo.indexUpdated) {
+                    [storageItem.pingPong.swapTo.entry.binding, storageItem.entry.binding] =
+                        [storageItem.entry.binding, storageItem.pingPong.swapTo.entry.binding];
+                    storageItem.indexUpdated = true;
+                }
+            })
+            this.#storages.list.forEach(storageItem => storageItem.indexUpdated = false); // TODO remove this for something better
+        }
+        //--
         if (this.#layers.length) {
             if (!this.#layers.shaderStage || this.#layers.shaderStage & shaderStage) {
                 entries.push(
@@ -2543,6 +2575,7 @@ class Points {
         }
 
         entries.forEach(entry => entry.visibility = shaderStage);
+        // console.log(entries);debugger
 
         return entries;
     }
@@ -2578,12 +2611,19 @@ class Points {
      * @param {RenderPass} renderPass
      * @param {GPUShaderStage} shaderStage
      */
+    // maybe pass a SWAP param, and if entries has a pingpong then swap
+    // or if it has SWAP/Pingpong param then create two entries
     #createBindGroup(renderPass, shaderStage) {
         const hasComputeShader = (shaderStage === GPUShaderStage.COMPUTE) && renderPass.hasComputeShader;
         const hasVertexShader = (shaderStage === GPUShaderStage.VERTEX) && renderPass.hasVertexShader;
         const hasFragmentShader = (shaderStage === GPUShaderStage.FRAGMENT) && renderPass.hasFragmentShader;
 
         const entries = this.#createEntries(shaderStage, renderPass);
+        let entriesSwap = null;
+        if (this.#pingPongEnabled) {
+            entriesSwap = this.#createEntries(shaderStage, renderPass);
+        }
+        console.log(entriesSwap);
 
         if (entries.length) {
             const bindGroupLayout = this.#device.createBindGroupLayout({ entries });
@@ -2593,17 +2633,29 @@ class Points {
                 entries
             });
 
+            let bindGroupSwap = null;
+            if (entriesSwap) {
+                bindGroupSwap = this.#device.createBindGroup({
+                    label: `_createBindGroup a ${shaderType} - ${renderPass.name}`,
+                    layout: bindGroupLayout,
+                    entries: entriesSwap
+                });
+            }
+
             if (hasComputeShader) {
                 renderPass.bindGroupLayoutCompute = bindGroupLayout;
-                renderPass.computeBindGroup = bindGroup
+                renderPass.computeBindGroup = bindGroup;
+                renderPass.computeBindGroupSwap = bindGroupSwap;
             }
             if (hasVertexShader) {
                 renderPass.bindGroupLayoutVertex = bindGroupLayout;
-                renderPass.vertexBindGroup = bindGroup
+                renderPass.vertexBindGroup = bindGroup;
+                renderPass.vertexBindGroupSwap = bindGroupSwap;
             }
             if (hasFragmentShader) {
                 renderPass.bindGroupLayoutFragment = bindGroupLayout;
-                renderPass.fragmentBindGroup = bindGroup
+                renderPass.fragmentBindGroup = bindGroup;
+                renderPass.fragmentBindGroupSwap = bindGroupSwap;
             }
 
             // const entriesUpdate = this.#createEntriesUpdate(shaderStage, renderPass);
@@ -2635,6 +2687,10 @@ class Points {
         const hasFragmentShader = (shaderStage === GPUShaderStage.FRAGMENT) && renderPass.hasFragmentShader;
 
         const entries = this.#createEntries(shaderStage, renderPass);
+        let entriesSwap = null;
+        if (this.#pingPongEnabled) {
+            entriesSwap = this.#createEntries(shaderStage, renderPass);
+        }
 
         if (entries.length) {
             let bindGroupLayout = null;
@@ -2655,14 +2711,27 @@ class Points {
                 entries
             });
 
+            let bindGroupSwap = null;
+            if (entriesSwap) {
+                bindGroupSwap = this.#device.createBindGroup({
+                    label: `_createBindGroup a ${shaderType} - ${renderPass.name}`,
+                    layout: bindGroupLayout,
+                    entries: entriesSwap
+                });
+            }
+
+
             if (hasComputeShader) {
-                renderPass.computeBindGroup = bindGroup
+                renderPass.computeBindGroup = bindGroup;
+                renderPass.computeBindGroupSwap = bindGroupSwap;
             }
             if (hasVertexShader) {
-                renderPass.vertexBindGroup = bindGroup
+                renderPass.vertexBindGroup = bindGroup;
+                renderPass.vertexBindGroupSwap = bindGroupSwap;
             }
             if (hasFragmentShader) {
-                renderPass.fragmentBindGroup = bindGroup
+                renderPass.fragmentBindGroup = bindGroup;
+                renderPass.fragmentBindGroupSwap = bindGroupSwap;
             }
 
 
@@ -2811,12 +2880,17 @@ class Points {
 
                     /** @type {GPURenderBundleEncoder} */
                     const bundleEncoder = this.#device.createRenderBundleEncoder(bundleEncoderDescriptor);
+                    const bundleEncoderSwap = this.#device.createRenderBundleEncoder(bundleEncoderDescriptor);
 
                     bundleEncoder.setPipeline(renderPass.renderPipeline);
+                    bundleEncoderSwap.setPipeline(renderPass.renderPipeline);
 
                     if (this.#uniforms.list.length) {
                         bundleEncoder.setBindGroup(0, renderPass.vertexBindGroup);
                         bundleEncoder.setBindGroup(1, renderPass.fragmentBindGroup);
+
+                        bundleEncoderSwap.setBindGroup(0, renderPass.vertexBindGroupSwap);
+                        bundleEncoderSwap.setBindGroup(1, renderPass.fragmentBindGroupSwap);
                     }
 
                     // IF renderPass.meshUpdated
@@ -2825,7 +2899,9 @@ class Points {
                     renderPass.meshUpdated = false;
                     // END IF renderPass.meshUpdated
 
+                    console.log(renderPass.fragmentBindGroup === renderPass.fragmentBindGroupSwap);
                     bundleEncoder.setVertexBuffer(0, renderPass.vertexBuffer);
+                    bundleEncoderSwap.setVertexBuffer(0, renderPass.vertexBuffer);
 
                     // TODO: move this to renderPass because we can ask this just one time and have it as property
                     const isThereInstancing = renderPass.meshes.some(mesh => mesh.instanceCount > 1);
@@ -2833,14 +2909,29 @@ class Points {
                         let vertexOffset = 0;
                         renderPass.meshes.forEach(mesh => {
                             bundleEncoder.draw(mesh.verticesCount, mesh.instanceCount, vertexOffset, 0);
+                            bundleEncoderSwap.draw(mesh.verticesCount, mesh.instanceCount, vertexOffset, 0);
                             vertexOffset = mesh.verticesCount;
                         })
                     } else {
                         // no instancing, regular draw with all the meshes
                         bundleEncoder.draw(renderPass.vertexBufferInfo.vertexCount, 1);
+                        bundleEncoderSwap.draw(renderPass.vertexBufferInfo.vertexCount, 1);
                     }
                     renderPass.bundle = bundleEncoder.finish();
+                    renderPass.bundle.label = 1;
+                    renderPass.bundleSwap = bundleEncoderSwap.finish();
+                    renderPass.bundleSwap.label = 2;
                     renderPass.device = this.#device;
+                }
+
+                if (this.#isPingPongRequested) {
+                    // console.log(renderPass.bundle, renderPass.bundleSwap);
+                    [renderPass.bundle, renderPass.bundleSwap] = [renderPass.bundleSwap, renderPass.bundle];
+                    // [renderPass.computeBindGroup, renderPass.computeBindGroupSwap] = [renderPass.computeBindGroupSwap, renderPass.computeBindGroup];
+                    // [renderPass.vertexBindGroup, renderPass.vertexBindGroupSwap] = [renderPass.vertexBindGroupSwap, renderPass.vertexBindGroup];
+                    // [renderPass.fragmentBindGroup, renderPass.fragmentBindGroupSwap] = [renderPass.fragmentBindGroupSwap, renderPass.fragmentBindGroup];
+                    // console.log('swap');
+
                 }
 
                 const passEncoder = commandEncoder.beginRenderPass(renderPass.descriptor);
@@ -2884,6 +2975,11 @@ class Points {
                     this.#passBindGroup(renderPass, GPUShaderStage.COMPUTE);
                 }
 
+                if (this.#isPingPongRequested) {
+                    // console.log(renderPass.computeBindGroup, renderPass.computeBindGroupSwap);
+                    [renderPass.computeBindGroup, renderPass.computeBindGroupSwap] = [renderPass.computeBindGroupSwap, renderPass.computeBindGroup];
+                }
+
                 const passEncoder = commandEncoder.beginComputePass();
                 passEncoder.setPipeline(renderPass.computePipeline);
                 if (this.#uniforms.list.length) {
@@ -2899,6 +2995,7 @@ class Points {
         });
         this.#screenResized = false;
         this.#textureUpdated = false;
+        this.#isPingPongRequested = false;
 
 
         // let descriptor0 = null;
@@ -3004,6 +3101,11 @@ class Points {
             throw `can't call import after init`;
         }
         this.#imports.push(common);
+    }
+
+
+    swap() {
+        this.#isPingPongRequested = true;
     }
 
     /**
@@ -3288,6 +3390,9 @@ class Points {
         this.#constants = new Constants();
         this.#imports = [];
         this.#clock = new Clock();
+
+        this.#pingPongEnabled = false;
+        this.#isPingPongRequested = false;
 
         this.#baseInit();
     }

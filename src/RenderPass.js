@@ -129,6 +129,20 @@ class RenderPass extends EventTarget {
      * @type {GPUBindGroup}
      */
     #vertexBindGroup = null;
+
+    /**
+     * @type {GPUBindGroup}
+     */
+    #computeBindGroupSwap = null;
+    /**
+     * @type {GPUBindGroup}
+     */
+    #fragmentBindGroupSwap = null;
+    /**
+     * @type {GPUBindGroup}
+     */
+    #vertexBindGroupSwap = null;
+
     /**
      * @type {GPUBindGroupLayout}
      */
@@ -198,6 +212,7 @@ class RenderPass extends EventTarget {
     }
 
     #bundle = null;
+    #bundleSwap = null;
     #device = null;
 
     #enabled = true;
@@ -318,6 +333,30 @@ class RenderPass extends EventTarget {
 
     get vertexBindGroup() {
         return this.#vertexBindGroup;
+    }
+
+    set computeBindGroupSwap(value) {
+        this.#computeBindGroupSwap = value;
+    }
+
+    get computeBindGroupSwap() {
+        return this.#computeBindGroupSwap;
+    }
+
+    set fragmentBindGroupSwap(value) {
+        this.#fragmentBindGroupSwap = value;
+    }
+
+    get fragmentBindGroupSwap() {
+        return this.#fragmentBindGroupSwap;
+    }
+
+    set vertexBindGroupSwap(value) {
+        this.#vertexBindGroupSwap = value;
+    }
+
+    get vertexBindGroupSwap() {
+        return this.#vertexBindGroupSwap;
     }
 
     set bindGroupLayoutFragment(value) {
@@ -614,6 +653,18 @@ class RenderPass extends EventTarget {
      */
     set bundle(val) {
         this.#bundle = val;
+    }
+
+    get bundleSwap() {
+        return this.#bundleSwap;
+    }
+
+    /**
+     * Render Bundle for performance
+     * @param {GPURenderBundle} val
+     */
+    set bundleSwap(val) {
+        this.#bundleSwap = val;
     }
 
     get device() {

@@ -1,0 +1,10 @@
+#!/bin/bash
+
+name='Ping Pong 1'
+uri='pingpong1'
+desc='Ping Pong Buffers demo.'
+author='absulit'
+authlink='http://absulit.com'
+fitWindow=true
+enabled=true
+tax='reference'
