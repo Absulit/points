@@ -1913,6 +1913,13 @@ class RenderPass extends EventTarget {
         return mesh;
     }
 
+    /**
+     * Creates an empty mesh with a number of vertices. The idea is to use it
+     * to manipulate its vertices in a vertex shader to create a shape on the fly.
+     * @param {String} name The name will show up in the `mesh` Uniform.
+     * @param {Number} amount number of vertices
+     * @returns
+     */
     setEmptyMesh(name, amount) {
         const meshExists = this.#nameExists(this.#meshes, name);
         const verticesCount = amount;
