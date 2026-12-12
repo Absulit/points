@@ -1948,12 +1948,12 @@ class RenderPass extends EventTarget {
             vertexArray[offset++] = 1; // a
 
             // --- uv ---
-            vertexArray[offset++] = 0;
-            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 1;
+            vertexArray[offset++] = 1;
 
             // --- normal ---
             vertexArray[offset++] = 0;
-            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 1;
             vertexArray[offset++] = 0;
 
             // --- id ---
