@@ -1916,6 +1916,9 @@ class RenderPass extends EventTarget {
     /**
      * Creates an empty mesh with a number of vertices. The idea is to use it
      * to manipulate its vertices in a vertex shader to create a shape on the fly.
+     * The rest of the mesh data is default; this means that positions, uvs, colors,
+     * normals, have a default or zero value. These values would be changed during
+     * the vertex shader stage dynamically by the developer.
      * @param {String} name The name will show up in the `mesh` Uniform.
      * @param {Number} amount number of vertices
      * @returns
@@ -1973,7 +1976,7 @@ class RenderPass extends EventTarget {
 
             // if this mesh has skinning data, read it. If not, fill with 0s.
             if (animated) {
-
+                // this may be useful later, so for now, keeping it empty
             } else {
                 // fallback for static meshes: 4 dummy joints (uint), 4 zeroed weights (float)
                 vertexArrayUint[offset++] = 0; vertexArrayUint[offset++] = 0; vertexArrayUint[offset++] = 0; vertexArrayUint[offset++] = 0;
