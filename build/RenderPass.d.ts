@@ -672,6 +672,17 @@ declare class RenderPass extends EventTarget {
         weights: Array<number>;
     }): any;
     /**
+     * Creates an empty mesh with a number of vertices. The idea is to use it
+     * to manipulate its vertices in a vertex shader to create a shape on the fly.
+     * The rest of the mesh data is default; this means that positions, uvs, colors,
+     * normals, have a default or zero value. These values would be changed during
+     * the vertex shader stage dynamically by the developer.
+     * @param {String} name The name will show up in the `mesh` Uniform.
+     * @param {Number} amount number of vertices
+     * @returns
+     */
+    setEmptyMesh(name: string, amount: number): any;
+    /**
      * For internal purposes
      * ids and names of the meshes
      */
