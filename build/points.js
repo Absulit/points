@@ -4607,6 +4607,91 @@ class RenderPass extends EventTarget {
     }
 
     /**
+     * Creates an empty mesh with a number of vertices. The idea is to use it
+     * to manipulate its vertices in a vertex shader to create a shape on the fly.
+     * The rest of the mesh data is default; this means that positions, uvs, colors,
+     * normals, have a default or zero value. These values would be changed during
+     * the vertex shader stage dynamically by the developer.
+     * @param {String} name The name will show up in the `mesh` Uniform.
+     * @param {Number} amount number of vertices
+     * @returns
+     */
+    setEmptyMesh(name, amount) {
+        const meshExists = this.#nameExists(this.#meshes, name);
+        const verticesCount = amount;
+        const meshCounter = meshExists ? meshExists.id : this.#meshCounter;
+
+        // const { joints, weights } = animData || {};
+        const animated = false;
+
+        const FLOATS_PER_VERTEX = 25;
+        // raw memory container (byte size = total floats * 4 bytes per float)
+        const vertexBufferMemory = new ArrayBuffer(verticesCount * FLOATS_PER_VERTEX * 4);
+        const vertexArray = new Float32Array(vertexBufferMemory);
+        const vertexArrayUint = new Uint32Array(vertexBufferMemory);
+
+        let offset = 0;
+        for (let i = 0; i < verticesCount; i++) {
+
+            // --- position ---
+            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 1;
+
+            // --- colors ---
+            vertexArray[offset++] = 1; // r
+            vertexArray[offset++] = 0; // g
+            vertexArray[offset++] = 1; // b
+            vertexArray[offset++] = 1; // a
+
+            // --- uv ---
+            vertexArray[offset++] = 1;
+            vertexArray[offset++] = 1;
+
+            // --- normal ---
+            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 1;
+            vertexArray[offset++] = 0;
+
+            // --- id ---
+            vertexArray[offset++] = meshCounter;
+            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 0;
+            vertexArray[offset++] = 0;
+
+            // if this mesh has skinning data, read it. If not, fill with 0s.
+            {
+                // fallback for static meshes: 4 dummy joints (uint), 4 zeroed weights (float)
+                vertexArrayUint[offset++] = 0; vertexArrayUint[offset++] = 0; vertexArrayUint[offset++] = 0; vertexArrayUint[offset++] = 0;
+                vertexArray[offset++] = 0; vertexArray[offset++] = 0; vertexArray[offset++] = 0; vertexArray[offset++] = 0;
+            }
+        }
+
+        if (meshExists) {
+            meshExists.vertexArray = vertexArray;
+            meshExists.verticesCount = verticesCount;
+            this.#updateVertexArray();
+            this.#meshUpdated = true;
+            return meshExists;
+        }
+
+        const mesh = {
+            name,
+            id: this.#meshCounter,
+            instanceCount: 1,
+            verticesCount,
+            vertexArray,
+            animated,
+        };
+        this.#meshes.push(mesh);
+        ++this.#meshCounter;
+        this.#updateVertexArray();
+
+        return mesh;
+    }
+
+    /**
      * For internal purposes
      * ids and names of the meshes
      */
